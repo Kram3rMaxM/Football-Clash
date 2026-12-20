@@ -4,28 +4,31 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Football Clash</title>
+<title>Football Clash 0.2</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#101b25;color:white;font-family:Arial;text-align:center;padding:12px}
-h1{font-size:25px;margin:10px}
-#score{font-size:25px;font-weight:bold;margin:12px}
-#field{position:relative;width:100%;height:min(65vh,600px);background:repeating-linear-gradient(0deg,#27834b 0px,#27834b 55px,#237744 55px,#237744 110px);border:4px solid white;border-radius:12px;overflow:hidden}
+body{margin:0;padding:12px;background:#101b25;color:white;font-family:Arial;text-align:center}
+h1{font-size:25px}
+#score{font-size:27px;font-weight:bold;margin:10px}
+#clock{font-size:19px;margin-bottom:10px}
+#field{position:relative;width:100%;height:62vh;min-height:390px;max-height:620px;background:repeating-linear-gradient(0deg,#27834b 0 55px,#237744 55px 110px);border:4px solid white;border-radius:12px;overflow:hidden}
 .line{position:absolute;top:50%;width:100%;border-top:2px solid #ffffff99}
 .circle{position:absolute;top:50%;left:50%;width:90px;height:90px;border:2px solid #ffffff99;border-radius:50%;transform:translate(-50%,-50%)}
-.goal{position:absolute;left:32%;width:36%;height:12px;background:white}
+.goal{position:absolute;left:30%;width:40%;height:12px;background:white}
 .top{top:0}.bottom{bottom:0}
-.player{position:absolute;width:37px;height:37px;border:2px solid white;border-radius:50%;display:grid;place-items:center;transform:translate(-50%,-50%);font-size:20px;z-index:2}
+.player{position:absolute;width:37px;height:37px;border:2px solid white;border-radius:50%;display:grid;place-items:center;transform:translate(-50%,-50%);font-size:19px;z-index:2;box-shadow:0 2px 5px #111}
 .blue{background:#0878df}.red{background:#d83c43}
-.ball{position:absolute;width:13px;height:13px;background:white;border:2px solid black;border-radius:50%;transform:translate(-50%,-50%);z-index:3}
-#energy{font-size:16px;margin:12px}
-#cards{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-button{border:0;border-radius:10px;padding:12px 4px;font-weight:bold;background:#253b4b;color:white}
+.ball{position:absolute;width:14px;height:14px;background:white;border:2px solid black;border-radius:50%;transform:translate(-50%,-50%);z-index:3}
+#energy{margin:12px;font-weight:bold}
+#bar{height:10px;background:#344958;border-radius:10px;margin:6px 0 12px;overflow:hidden}
+#fill{height:100%;width:50%;background:#ffbd36}
+#cards{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+button{border:0;border-radius:10px;padding:12px 3px;background:#253b4b;color:white;font-weight:bold}
 button.sel{outline:3px solid #ffc43c}
 small{display:block;font-size:10px;margin-top:5px}
-#start{background:#e8a82c;color:#17212a;margin-top:12px;width:48%;font-size:16px}
-#reset{margin-top:12px;width:48%;font-size:16px}
-#hint{font-size:12px;color:#bdcbd5;margin:10px}
+#start,#reset{margin-top:12px;width:48%;font-size:15px}
+#start{background:#e8a82c;color:#17212a}
+#hint{font-size:12px;color:#bdcbd5;margin:12px}
 </style>
 </head>
 <body>
@@ -36,7 +39,8 @@ small{display:block;font-size:10px;margin-top:5px}
 <div class="line"></div><div class="circle"></div>
 <div class="goal top"></div><div class="goal bottom"></div>
 </div>
-<div id="energy">⚡ Spielenergie: 5 / 10</div>
+<div id="energy">⚡ Deine Spielenergie: 5 / 10</div>
+<div id="bar"><div id="fill"></div></div>
 <div id="cards">
 <button data-t="fast">🏃 Rinaldu<small>3 Energie</small></button>
 <button data-t="pass">🎯 Nessy<small>4 Energie</small></button>
@@ -48,70 +52,215 @@ small{display:block;font-size:10px;margin-top:5px}
 <button id="reset">↻ Neustart</button>
 <script>
 const field=document.getElementById('field');
-const cfg={fast:[3,32,40,'🏃'],pass:[4,21,65,'🎯'],strong:[3,13,110,'🛡️'],wing:[2,38,32,'💨']};
-let units=[],ball=null,energy=5,score=[0,0],time=180,active=false,selected=null,last=0,bot=0;
+const cfg={
+fast:{cost:3,speed:30,hp:45,emoji:'🏃',power:9},
+pass:{cost:4,speed:21,hp:65,emoji:'🎯',power:14},
+strong:{cost:3,speed:13,hp:110,emoji:'🛡️',power:25},
+wing:{cost:2,speed:38,hp:32,emoji:'💨',power:7}
+};
+let units=[],ball=null,energy=5,enemyEnergy=5;
+let score=[0,0],time=180,active=false;
+let selected=null,last=0,botTimer=0,aiTimer=0,raf=null;
+
 function add(team,type,x,y){
-let c=cfg[type],e=document.createElement('div');
-e.className='player '+(team?'blue':'red');e.textContent=c[3];field.append(e);
-let u={team,type,x,y,hp:c[2],el:e,has:false,cd:0};units.push(u);
-if(!units.some(a=>a.team===team&&a.has))give(u);
-draw();return u;
+let c=cfg[type],el=document.createElement('div');
+el.className='player '+(team?'blue':'red');
+el.textContent=c.emoji;
+field.append(el);
+let u={team,type,x,y,hp:c.hp,el,has:false,cd:0};
+units.push(u);
+if(!units.some(a=>a!==u&&a.team===team&&a.has))give(u);
+draw();
+return u;
 }
 function give(u){
-units.forEach(a=>a.has=false);ball?.remove();
-ball=document.createElement('div');ball.className='ball';field.append(ball);u.has=true;
+units.forEach(a=>a.has=false);
+if(ball)ball.remove();
+ball=document.createElement('div');
+ball.className='ball';
+field.append(ball);
+u.has=true;
 }
 function draw(){
-units.forEach(u=>{u.el.style.left=u.x+'%';u.el.style.top=u.y+'%';});
-let u=units.find(a=>a.has);
-if(u&&ball){ball.style.left=u.x+'%';ball.style.top=u.y+'%';}
-document.getElementById('energy').textContent='⚡ Spielenergie: '+Math.floor(energy)+' / 10';
-document.getElementById('score').textContent='🔵 '+score[0]+' : '+score[1]+' 🔴';
-document.getElementById('clock').textContent=String(Math.floor(time/60)).padStart(2,'0')+':'+String(Math.floor(time%60)).padStart(2,'0');
-}
-document.querySelectorAll('#cards button').forEach(b=>b.onclick=()=>{
-selected=b.dataset.t;document.querySelectorAll('#cards button').forEach(x=>x.classList.remove('sel'));b.classList.add('sel');
+units.forEach(u=>{
+u.el.style.left=u.x+'%';
+u.el.style.top=u.y+'%';
+u.el.style.opacity=u.hp>0?1:0;
 });
-field.onclick=e=>{
-if(!active||!selected)return;
-let r=field.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*100,y=(e.clientY-r.top)/r.height*100,c=cfg[selected];
-if(y<52)return;
-if(energy<c[0]){document.getElementById('hint').textContent='Nicht genug Energie!';return;}
-energy-=c[0];add(true,selected,Math.max(7,Math.min(93,x)),Math.max(58,Math.min(94,y)));
-selected=null;document.querySelectorAll('#cards button').forEach(x=>x.classList.remove('sel'));
+let carrier=units.find(u=>u.has);
+if(carrier&&ball){
+ball.style.left=carrier.x+'%';
+ball.style.top=carrier.y+'%';
+}
+document.getElementById('score').textContent='🔵 '+score[0]+' : '+score[1]+' 🔴';
+document.getElementById('clock').textContent=
+String(Math.floor(time/60)).padStart(2,'0')+':'+
+String(Math.floor(time%60)).padStart(2,'0');
+document.getElementById('energy').textContent=
+'⚡ Deine Spielenergie: '+Math.floor(energy)+' / 10';
+document.getElementById('fill').style.width=energy*10+'%';
+}
+function distance(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function nearest(u,team){
+return units.filter(v=>v.team===team&&v.hp>0)
+.sort((a,b)=>distance(u,a)-distance(u,b))[0];
+}
+function steal(a,b){
+if(!a||!b||a.cd>0||b.cd>0)return;
+let chance=Math.random();
+if(chance<.48){
+a.has=false;
+give(b);
+document.getElementById('hint').textContent=
+b.team?'🔵 Ball erobert!':'🔴 Gegner hat den Ball!';
+}
+a.cd=1.2;b.cd=1.2;
+}
+function scoreGoal(team){
+score[team?0:1]++;
+document.getElementById('hint').textContent=
+team?'⚽ TOOOOR für dich!':'⚽ Tor für den Gegner!';
+units.forEach(u=>u.el.remove());
+units=[];
+if(ball)ball.remove();
+ball=null;
+add(true,'strong',50,85);
+add(false,'strong',50,15);
+}
+document.querySelectorAll('#cards button').forEach(b=>{
+b.onclick=()=>{
+if(!active)return;
+selected=b.dataset.t;
+document.querySelectorAll('#cards button').forEach(x=>x.classList.remove('sel'));
+b.classList.add('sel');
+document.getElementById('hint').textContent='Jetzt auf deine Spielfeldhälfte tippen!';
 };
-function goal(team){
-score[team?0:1]++;units.forEach(u=>u.el.remove());units=[];
-ball?.remove();ball=null;add(true,'strong',50,85);add(false,'strong',50,15);
+});
+field.addEventListener('pointerdown',e=>{
+if(!active||!selected)return;
+let r=field.getBoundingClientRect();
+let x=(e.clientX-r.left)/r.width*100;
+let y=(e.clientY-r.top)/r.height*100;
+let c=cfg[selected];
+if(y<52){document.getElementById('hint').textContent='Nur auf deiner Hälfte aufstellen!';return;}
+if(energy<c.cost){document.getElementById('hint').textContent='Nicht genug Spielenergie!';return;}
+energy-=c.cost;
+add(true,selected,Math.max(7,Math.min(93,x)),Math.max(58,Math.min(94,y)));
+selected=null;
+document.querySelectorAll('#cards button').forEach(x=>x.classList.remove('sel'));
+});
+function ai(dt){
+aiTimer+=dt;
+if(aiTimer>4.5&&enemyEnergy>=2){
+aiTimer=0;
+let types=['fast','strong','pass','wing'];
+let type=types[Math.floor(Math.random()*types.length)];
+let cost=cfg[type].cost;
+if(enemyEnergy>=cost){
+enemyEnergy-=cost;
+add(false,type,15+Math.random()*70,8+Math.random()*28);
+}
+}
+}
+function moveUnit(u,dt){
+let dir=u.team?-1:1;
+let speed=cfg[u.type].speed;
+let carrier=units.find(v=>v.has);
+let enemies=units.filter(v=>v.team!==u.team&&v.hp>0);
+let opponent=nearest(u,!u.team);
+
+if(u.has){
+u.y+=dir*speed*dt/100;
+if(opponent&&distance(u,opponent)<8&&u.cd<=0){
+steal(u,opponent);
+}
+}else{
+if(carrier&&carrier.team!==u.team){
+let d=distance(u,carrier);
+if(d<10&&u.cd<=0){
+steal(carrier,u);
+}else if(d<40){
+u.x+=(carrier.x-u.x)*dt*.6;
+u.y+=(carrier.y-u.y)*dt*.6;
+}else{
+u.y+=dir*speed*.2*dt/100;
+}
+}else if(carrier&&carrier.team===u.team){
+let target=opponent;
+if(target&&distance(u,target)<24){
+u.x+=(target.x-u.x)*dt*.35;
+u.y+=dir*speed*.18*dt/100;
+}else{
+u.y+=dir*speed*.35*dt/100;
+}
+}else{
+u.y+=dir*speed*.25*dt/100;
+}
+}
+u.cd=Math.max(0,u.cd-dt);
+u.x=Math.max(5,Math.min(95,u.x));
+u.y=Math.max(3,Math.min(97,u.y));
+if((u.team&&u.y<4)||(!u.team&&u.y>96)){
+scoreGoal(u.team);
+}
 }
 function tick(dt){
 if(!active)return;
-time-=dt;energy=Math.min(10,energy+dt*.55);bot+=dt;
-if(bot>6){bot=0;add(false,Math.random()>.5?'fast':'strong',25+Math.random()*50,10);}
-units.forEach(u=>{
-let dir=u.team?-1:1,spd=cfg[u.type][1];
-if(u.has){
-u.y+=dir*spd*dt/100;
-let enemy=units.find(v=>v.team!==u.team&&Math.abs(v.x-u.x)<8&&Math.abs(v.y-u.y)<9);
-if(enemy&&u.cd<=0){u.hp-=12;enemy.hp-=12;u.cd=1.2;if(Math.random()<.35){u.has=false;enemy.has=true;}}
-}else{
-let carrier=units.find(v=>v.has&&v.team!==u.team);
-if(carrier&&Math.abs(carrier.x-u.x)<8&&Math.abs(carrier.y-u.y)<8&&u.cd<=0){carrier.has=false;u.has=true;u.cd=1.5;}
-else u.y+=dir*spd*.18*dt/100;
-}
-u.cd-=dt;u.x=Math.max(5,Math.min(95,u.x));
-if((u.team&&u.y<4)||(!u.team&&u.y>96)){goal(u.team);}
+time-=dt;
+energy=Math.min(10,energy+dt*.55);
+enemyEnergy=Math.min(10,enemyEnergy+dt*.55);
+ai(dt);
+let snapshot=[...units];
+snapshot.forEach(u=>{
+if(u.hp>0&&units.includes(u))moveUnit(u,dt);
 });
-units=units.filter(u=>u.hp>0);
-if(time<=0){time=0;active=false;document.getElementById('hint').textContent=score[0]>score[1]?'Du gewinnst! 🏆':score[0]<score[1]?'Der Bot gewinnt!':'Unentschieden!';}
+units=units.filter(u=>{
+if(u.hp<=0){u.el.remove();return false;}
+return true;
+});
+if(time<=0){
+time=0;active=false;
+document.getElementById('hint').textContent=
+score[0]>score[1]?'🏆 Du gewinnst!':
+score[0]<score[1]?'Der Gegner gewinnt!':'Unentschieden!';
+document.getElementById('start').textContent='▶ Start';
+}
 draw();
 }
-function loop(t){let dt=Math.min(.05,(t-last)/1000||0);last=t;tick(dt);if(active)requestAnimationFrame(loop);}
-document.getElementById('start').onclick=()=>{if(!active){active=true;last=performance.now();requestAnimationFrame(loop);document.getElementById('hint').textContent='Spiel läuft!';}};
-document.getElementById('reset').onclick=()=>{
-active=false;units.forEach(u=>u.el.remove());units=[];ball?.remove();ball=null;energy=5;score=[0,0];time=180;bot=0;selected=null;add(true,'strong',50,85);add(false,'strong',50,15);draw();document.getElementById('hint').textContent='Karte auswählen und auf deine Hälfte tippen.';
+function loop(t){
+let dt=Math.min(.05,(t-last)/1000||0);
+last=t;
+tick(dt);
+if(active)raf=requestAnimationFrame(loop);
+}
+document.getElementById('start').onclick=()=>{
+if(!active){
+active=true;
+last=performance.now();
+document.getElementById('start').textContent='⚽ Spiel läuft';
+document.getElementById('hint').textContent='Der Gegner greift an! Verteidige dein Tor!';
+raf=requestAnimationFrame(loop);
+}
 };
-add(true,'strong',50,85);add(false,'strong',50,15);draw();
+document.getElementById('reset').onclick=()=>{
+active=false;
+if(raf)cancelAnimationFrame(raf);
+units.forEach(u=>u.el.remove());
+units=[];
+if(ball)ball.remove();
+ball=null;
+energy=5;enemyEnergy=5;
+score=[0,0];time=180;aiTimer=0;selected=null;
+document.querySelectorAll('#cards button').forEach(x=>x.classList.remove('sel'));
+add(true,'strong',50,85);
+add(false,'strong',50,15);
+document.getElementById('start').textContent='▶ Start';
+document.getElementById('hint').textContent='Karte auswählen und auf deine Hälfte tippen.';
+draw();
+};
+add(true,'strong',50,85);
+add(false,'strong',50,15);
+draw();
 </script>
 </body>
 </html>
